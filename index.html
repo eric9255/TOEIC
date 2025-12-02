@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>TOEIC 智能特訓 (商務英語)</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            /* 多益風格配色：深藍與金 */
+            --sidebar-bg: #1a252f; --sidebar-text: #ecf0f1;
+            --main-bg: #f0f2f5; --primary: #2980b9; 
+            --accent: #f1c40f; /* 金色點綴 */
+            --error: #c0392b; --success: #27ae60;
+            --text: #2c3e50; --header-height: 60px;
+        }
+
+        /* 核心修正：鎖定 Body，解決平板滑動問題 */
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; position: fixed;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: var(--main-bg); color: var(--text);
+        }
+        
+        .layout { display: flex; width: 100%; height: 100%; position: relative; }
+        .overlay-backdrop { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 90; display: none; }
+
+        /* Sidebar */
+        .sidebar {
+            width: 240px; background: var(--sidebar-bg); color: var(--sidebar-text);
+            display: flex; flex-direction: column; padding: 20px 0; flex-shrink: 0;
+            z-index: 100; transition: transform 0.3s ease;
+            overflow-y: auto; -webkit-overflow-scrolling: touch;
+        }
+        .sidebar-header { 
+            text-align: center; margin-bottom: 20px; font-size: 1.2rem; 
+            border-bottom: 1px solid #34495e; padding-bottom: 15px; font-weight: bold; flex-shrink: 0; 
+            color: var(--accent); letter-spacing: 1px;
+        }
+        .nav-item { padding: 15px 25px; cursor: pointer; transition: 0.2s; border-left: 4px solid transparent; flex-shrink: 0; }
+        .nav-item.active { background: #34495e; border-left-color: var(--accent); background: #2c3e50; color: #fff; font-weight: bold; }
+        .api-area { margin-top: auto; padding: 20px; font-size: 0.85rem; flex-shrink: 0; }
+        .api-input { width: 100%; padding: 10px; border-radius: 6px; border: none; margin-top: 8px; box-sizing: border-box; }
+
+        /* Main Content */
+        .main-content {
+            flex: 1; display: flex; flex-direction: column; width: 100%;
+            position: relative; overflow: hidden;
+        }
+        
+        .top-bar {
+            background: #fff; height: var(--header-height); padding: 0 15px;
+            border-bottom: 1px solid #ddd; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+        }
+        .menu-btn { display: none; font-size: 24px; cursor: pointer; background: none; border: none; padding: 5px; }
+
+        /* Tabs */
+        .category-tabs { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+        .category-tabs button {
+            background: #fff; border: 1px solid #bdc3c7; padding: 6px 14px;
+            cursor: pointer; border-radius: 20px; font-size: 0.9rem; white-space: nowrap; transition: 0.2s; color: #7f8c8d;
+        }
+        .category-tabs button.active { background: var(--primary); color: white; border-color: var(--primary); box-shadow: 0 2px 5px rgba(41, 128, 185, 0.3); }
+        .category-tabs button.mistake-mode.active { background: var(--error); border-color: var(--error); }
+        .category-tabs button.stats-mode.active { background: #8e44ad; border-color: #8e44ad; color: white; }
+
+        /* Scroll Container */
+        .scroll-container {
+            flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+            padding: 15px; padding-bottom: 50px; overscroll-behavior: contain;
+        }
+
+        .drill-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 15px; }
+        
+        .drill-card {
+            background: white; border-radius: 8px; padding: 15px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05); cursor: pointer;
+            border-left: 4px solid transparent; position: relative; overflow: hidden;
+            display: flex; flex-direction: column; justify-content: space-between; height: 110px;
+            transition: transform 0.2s;
+        }
+        .drill-card:hover { transform: translateY(-2px); border-left-color: var(--primary); }
+        .drill-card h3 { margin: 0 0 5px 0; font-size: 1rem; color: #2c3e50; font-weight: bold; }
+        
+        .progress-bar-bg { width: 100%; height: 4px; background: #ecf0f1; border-radius: 2px; margin-top: auto; overflow: hidden; }
+        .progress-bar-fill { height: 100%; background: var(--success); width: 0%; transition: width 0.3s; }
+        .status-text { font-size: 0.75rem; color: #95a5a6; margin-top: 5px; display: flex; justify-content: space-between; }
+
+        /* Mistake & Chart */
+        .mistake-container { max-width: 800px; margin: 0 auto; display: none; }
+        .mistake-card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); border-left: 5px solid var(--error); }
+        .chart-container { display: none; max-width: 800px; margin: 0 auto; }
+        .chart-card { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        
+        @media (max-width: 768px) {
+            .sidebar { position: fixed; height: 100%; left: -250px; top: 0; box-shadow: 2px 0 10px rgba(0,0,0,0.2); }
+            .sidebar.open { transform: translateX(250px); }
+            .overlay-backdrop.open { display: block; }
+            .menu-btn { display: block; margin-right: 10px; }
+            .drill-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+        }
+
+        /* Quiz Overlay */
+        .quiz-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: #fff; z-index: 200; display: none; flex-direction: column;
+        }
+        .quiz-overlay.active { display: flex; animation: slideUp 0.3s ease-out; }
+        .quiz-header { padding: 0 15px; height: 55px; border-bottom: 1px solid #eee; display: flex; align-items: center; justify-content: space-between; background: #fff; flex-shrink: 0; }
+        
+        .quiz-body {
+            flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+            padding: 20px 15px; background: #f8f9fa; padding-bottom: 80px;
+        }
+        
+        .q-box { background: white; padding: 20px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 25px; border: 1px solid #e1e8ed; }
+        .q-text { font-family: "Georgia", serif; font-size: 1.1rem; line-height: 1.6; margin-bottom: 20px; color: #2c3e50; }
+        /* 模擬多益字體風格 */
+        
+        .opt-btn { 
+            width: 100%; text-align: left; padding: 14px 15px; margin-bottom: 10px; 
+            border: 1px solid #bdc3c7; background: #fff; border-radius: 6px; 
+            font-size: 1rem; color: #34495e; cursor: pointer; transition: 0.1s;
+        }
+        .opt-btn:active { background: #ecf0f1; }
+        .opt-btn.correct { background: #d4edda; border-color: #27ae60; color: #155724; pointer-events: none; font-weight: bold; }
+        .opt-btn.wrong { background: #f8d7da; border-color: #c0392b; color: #721c24; pointer-events: none; }
+        .explanation { margin-top: 15px; padding: 15px; background: #e8f4fd; border-radius: 6px; font-size: 0.95rem; line-height: 1.6; color: #2980b9; display: none; border-left: 4px solid #3498db; }
+
+        .loading-screen { position: absolute; top:0; left:0; width:100%; height:100%; background:rgba(255,255,255,0.95); display:none; justify-content:center; align-items:center; z-index: 300; flex-direction: column; }
+        .spinner { width: 35px; height: 35px; border: 3px solid #eee; border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    </style>
+</head>
+<body>
+
+<div class="layout">
+    <div class="overlay-backdrop" onclick="toggleSidebar()"></div>
+
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">🏢 TOEIC 智能特訓</div>
+        <!-- 多益分級 -->
+        <div class="nav-item" onclick="changeLevel('350+', this)">基礎 (350+)</div>
+        <div class="nav-item" onclick="changeLevel('550+', this)">中級 (550+)</div>
+        <div class="nav-item active" onclick="changeLevel('750+', this)">中高級 (750+)</div>
+        <div class="nav-item" onclick="changeLevel('860+', this)">高級 (860+)</div>
+        <div class="nav-item" onclick="changeLevel('900+', this)">金色證書 (900+)</div>
+        
+        <div class="api-area">
+            <label style="font-weight:bold;">🔑 API Key</label>
+            <input type="password" id="api-key" class="api-input" placeholder="sk-..." onchange="saveKey()">
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <div class="top-bar">
+            <div style="display:flex; align-items:center;">
+                <button class="menu-btn" onclick="toggleSidebar()">☰</button>
+                <h3 id="current-title" style="margin:0; font-size:1.1rem; margin-left:5px;">TOEIC 750+ 題庫</h3>
+            </div>
+            <div class="category-tabs">
+                <button class="active" onclick="changeType('Part5 Grammar', this)">Part5 文法</button>
+                <button onclick="changeType('Part5 Vocab', this)">Part5 單字</button>
+                <button onclick="changeType('Part7 Reading', this)">Part7 短文</button>
+                <button class="mistake-mode" onclick="changeType('mistake', this)">🔥 錯題</button>
+                <button class="stats-mode" onclick="changeType('stats', this)">📊 分析</button>
+            </div>
+        </div>
+
+        <div class="scroll-container">
+            <div id="drill-list" class="drill-grid"></div>
+            <div id="mistake-list" class="mistake-container"></div>
+            <div id="stats-view" class="chart-container">
+                <div class="chart-card">
+                    <h3 style="margin-top:0; color:#2c3e50;">📈 正確率趨勢</h3>
+                    <canvas id="accuracyChart"></canvas>
+                </div>
+                <div class="chart-card">
+                    <h3 style="margin-top:0; color:#2c3e50;">🏆 數據統計</h3>
+                    <p>總刷題數：<b id="stat-total">0</b> 題</p>
+                    <p>平均正確率：<b id="stat-avg">0%</b></p>
+                </div>
+            </div>
+        </div>
+
+        <div id="loading" class="loading-screen">
+            <div class="spinner"></div>
+            <p style="margin-top:15px; color:#555; font-size:0.9rem;">AI 正在生成商務情境考題...</p>
+        </div>
+
+        <div id="quiz-view" class="quiz-overlay">
+            <div class="quiz-header">
+                <div style="display:flex; align-items:center; gap:10px;">
+                    <h3 id="quiz-title" style="margin:0; font-size:1rem;">模擬試題</h3>
+                    <button id="refresh-btn" style="font-size:0.8rem; padding:4px 8px; background:#f39c12; color:white; border:none; border-radius:4px; cursor:pointer;">🔄 換新題</button>
+                </div>
+                <button onclick="closeQuiz()" style="font-size:1.2rem; background:none; border:none; color:#555;">✕</button>
+            </div>
+            <div id="quiz-body" class="quiz-body"></div>
+        </div>
+    </main>
+</div>
+
+<script>
+    // --- 多益版變數 ---
+    let currentLevel = '750+';
+    let currentType = 'Part5 Grammar';
+    let drillCache = {};
+    let mistakeBook = [];
+    let scoreHistory = [];
+    let myChart = null;
+
+    // 使用不同的 Key 前綴，避免與日檢資料衝突
+    const STORAGE_KEY_PREFIX = 'toeic_';
+
+    window.onload = function() {
+        const key = localStorage.getItem('jlpt_api_key'); // 共用 API Key (假設使用者想共用)
+        if(key) document.getElementById('api-key').value = key;
+        loadData();
+        renderDrillList();
+    }
+
+    function loadData() {
+        const savedMistakes = localStorage.getItem(STORAGE_KEY_PREFIX + 'mistakes');
+        if(savedMistakes) mistakeBook = JSON.parse(savedMistakes);
+        
+        const savedCache = localStorage.getItem(STORAGE_KEY_PREFIX + 'drill_cache');
+        if(savedCache) drillCache = JSON.parse(savedCache);
+
+        const savedScores = localStorage.getItem(STORAGE_KEY_PREFIX + 'scores');
+        if(savedScores) scoreHistory = JSON.parse(savedScores);
+    }
+
+    function saveData() {
+        localStorage.setItem(STORAGE_KEY_PREFIX + 'mistakes', JSON.stringify(mistakeBook));
+        localStorage.setItem(STORAGE_KEY_PREFIX + 'drill_cache', JSON.stringify(drillCache));
+        localStorage.setItem(STORAGE_KEY_PREFIX + 'scores', JSON.stringify(scoreHistory));
+    }
+
+    function toggleSidebar() {
+        document.getElementById('sidebar').classList.toggle('open');
+        document.querySelector('.overlay-backdrop').classList.toggle('open');
+    }
+    // API Key 還是建議共用儲存，這裡存為 jlpt_api_key 方便兩個檔案切換時不用重輸入
+    function saveKey() { localStorage.setItem('jlpt_api_key', document.getElementById('api-key').value.trim()); }
+
+    function changeLevel(level, btn) {
+        currentLevel = level;
+        document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+        updateView();
+        if(window.innerWidth <= 768) toggleSidebar();
+    }
+
+    function changeType(type, btn) {
+        currentType = type;
+        document.querySelectorAll('.category-tabs button').forEach(el => el.classList.remove('active'));
+        btn.classList.add('active');
+        updateView();
+    }
+
+    function updateView() {
+        document.getElementById('drill-list').style.display = 'none';
+        document.getElementById('mistake-list').style.display = 'none';
+        document.getElementById('stats-view').style.display = 'none';
+        
+        // 標題顯示優化
+        let displayType = currentType;
+        if(currentType === 'Part5 Grammar') displayType = '文法';
+        if(currentType === 'Part5 Vocab') displayType = '單字';
+        if(currentType === 'Part7 Reading') displayType = '閱讀';
+        if(currentType === 'mistake') displayType = '錯題本';
+        if(currentType === 'stats') displayType = '數據分析';
+
+        document.getElementById('current-title').innerText = `${currentLevel} ${displayType}`;
+
+        if (currentType === 'mistake') {
+            document.getElementById('mistake-list').style.display = 'block';
+            renderMistakeView();
+        } else if (currentType === 'stats') {
+            document.getElementById('stats-view').style.display = 'block';
+            renderStats();
+        } else {
+            document.getElementById('drill-list').style.display = 'grid';
+            renderDrillList();
+        }
+    }
+
+    function renderDrillList() {
+        const container = document.getElementById('drill-list');
+        container.innerHTML = '';
+        for (let i = 1; i <= 20; i++) {
+            const cacheKey = `${currentLevel}-${currentType}-${i}`;
+            const cachedData = drillCache[cacheKey];
+            const card = document.createElement('div');
+            card.className = 'drill-card';
+            
+            let progress = 0;
+            let statusText = "Start";
+            if (cachedData && cachedData.questions) {
+                const answered = cachedData.questions.filter(q => q.userAnswer !== undefined).length;
+                progress = (answered / 10) * 100;
+                statusText = progress === 100 ? "Completed" : `${answered}/10`;
+            }
+
+            // 顯示中文標籤
+            let typeLabel = "練習";
+            if(currentType.includes("Grammar")) typeLabel = "文法攻略";
+            if(currentType.includes("Vocab")) typeLabel = "字彙強化";
+            if(currentType.includes("Reading")) typeLabel = "短文理解";
+
+            card.innerHTML = `
+                <div><h3>TEST ${i}</h3><p style="margin:2px 0 0; font-size:0.8rem; color:#7f8c8d;">${typeLabel}</p></div>
+                <div><div class="status-text"><span>${statusText}</span></div><div class="progress-bar-bg"><div class="progress-bar-fill" style="width:${progress}%"></div></div></div>
+            `;
+            card.onclick = () => openQuiz(i);
+            container.appendChild(card);
+        }
+    }
+
+    function renderMistakeView() {
+        const container = document.getElementById('mistake-list');
+        container.innerHTML = '';
+        const filtered = mistakeBook.filter(m => m.level === currentLevel);
+        if (filtered.length === 0) {
+            container.innerHTML = `<div style="text-align:center; padding:50px; color:#95a5a6;"><h3>🎉 Clean Sheet!</h3><p>目前 ${currentLevel} 分數段沒有錯題。</p></div>`;
+            return;
+        }
+        filtered.forEach((item) => {
+            const box = document.createElement('div');
+            box.className = 'mistake-card';
+            // 多益題目是英文，所以這裡不需特別翻譯
+            let html = `<div style="display:flex; justify-content:space-between; margin-bottom:10px; font-size:0.8rem; color:#95a5a6;"><span>${item.type}</span> <button onclick="removeMistake('${item.id}')" style="border:1px solid #ddd; background:#fff; border-radius:4px;">🗑️ 移除</button></div><div style="font-weight:500; margin-bottom:10px; font-family:Georgia, serif;">${item.q.replace(/\n/g, '<br>')}</div>`;
+            item.opts.forEach((opt, idx) => {
+                html += `<button class="opt-btn ${idx === item.ans ? 'correct' : ''}" style="cursor:default;">${opt}</button>`;
+            });
+            html += `<div class="explanation" style="display:block;">${item.exp}</div>`;
+            box.innerHTML = html;
+            container.appendChild(box);
+        });
+    }
+
+    function renderStats() {
+        const data = scoreHistory.filter(s => s.level === currentLevel);
+        const ctx = document.getElementById('accuracyChart').getContext('2d');
+        const totalAttempts = data.length * 10;
+        let totalCorrect = 0;
+        const labels = [];
+        const accuracyData = [];
+
+        data.forEach((record, index) => {
+            labels.push(`T${index + 1}`);
+            accuracyData.push(Math.round((record.score / record.total) * 100));
+            totalCorrect += record.score;
+        });
+
+        document.getElementById('stat-total').innerText = totalAttempts;
+        document.getElementById('stat-avg').innerText = data.length > 0 ? Math.round((totalCorrect / totalAttempts) * 100) + '%' : '0%';
+
+        if (myChart) myChart.destroy();
+        myChart = new Chart(ctx, {
+            type: 'line',
+            data: { labels: labels, datasets: [{ label: `${currentLevel} Score (%)`, data: accuracyData, borderColor: '#2980b9', backgroundColor: 'rgba(41, 128, 185, 0.1)', borderWidth: 2, fill: true, tension: 0.3 }] },
+            options: { responsive: true, scales: { y: { beginAtZero: true, max: 100 } } }
+        });
+    }
+
+    function openQuiz(roundNumber) {
+        const cacheKey = `${currentLevel}-${currentType}-${roundNumber}`;
+        if (drillCache[cacheKey]) {
+            renderQuizQuestions(drillCache[cacheKey].questions, roundNumber);
+            document.getElementById('quiz-view').classList.add('active');
+        } else {
+            fetchNewQuestions(roundNumber);
+        }
+    }
+
+    async function fetchNewQuestions(roundNumber) {
+        const apiKey = document.getElementById('api-key').value;
+        if(!apiKey) { alert('請輸入 API Key'); return; }
+        document.getElementById('loading').style.display = 'flex';
+        
+        // --- 核心：多益專屬 Prompt ---
+        // 針對不同 Part 給予不同指令
+        let specificInstruction = "";
+        if (currentType === 'Part5 Grammar') {
+            specificInstruction = "Focus on Part 5 Incomplete Sentences. Test grammar points like verb tenses, prepositions, conjunctions, and parts of speech suitable for business context.";
+        } else if (currentType === 'Part5 Vocab') {
+            specificInstruction = "Focus on Part 5 Incomplete Sentences. Test distinguishing between similar business vocabulary (e.g., proposal vs. proposition).";
+        } else if (currentType === 'Part7 Reading') {
+            specificInstruction = "Focus on Part 7 Reading Comprehension. For EACH question, provide a SHORT business text (email, memo, or ad, approx 2-3 sentences) followed by ONE comprehension question. Put the text AND the question in the 'q' field.";
+        }
+
+        const prompt = `You are an expert TOEIC exam question generator. 
+        Generate 10 unique multiple-choice questions for Target Score ${currentLevel}.
+        ${specificInstruction}
+        
+        Strict Output Format (JSON ONLY):
+        [
+          {
+            "q": "The question text (English). For Part 7, include the passage first.",
+            "opts": ["(A) Option", "(B) Option", "(C) Option", "(D) Option"],
+            "ans": 0,
+            "exp": "Explanation in Traditional Chinese (繁體中文). Explain why the answer is correct grammatically or contextually."
+          }
+        ]`;
+
+        try {
+            const res = await fetch('https://api.openai.com/v1/chat/completions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${apiKey}` },
+                body: JSON.stringify({ model: "gpt-4o-mini", messages: [{role: "user", content: prompt}], temperature: 0.7 })
+            });
+            const data = await res.json();
+            if(data.error) throw new Error(data.error.message);
+            const content = data.choices[0].message.content.replace(/```json/g, '').replace(/```/g, '').trim();
+            const questions = JSON.parse(content);
+            
+            const cacheKey = `${currentLevel}-${currentType}-${roundNumber}`;
+            drillCache[cacheKey] = { questions: questions, timestamp: Date.now() };
+            saveData();
+            
+            renderDrillList();
+            renderQuizQuestions(questions, roundNumber);
+            document.getElementById('quiz-view').classList.add('active');
+        } catch (e) { alert('生成失敗: ' + e.message); } 
+        finally { document.getElementById('loading').style.display = 'none'; }
+    }
+
+    function renderQuizQuestions(questions, roundNumber) {
+        document.getElementById('quiz-title').innerText = `TEST ${roundNumber} (${currentType})`;
+        document.getElementById('refresh-btn').onclick = () => forceRefresh(roundNumber);
+        const container = document.getElementById('quiz-body');
+        container.innerHTML = '';
+
+        questions.forEach((q, idx) => {
+            const box = document.createElement('div');
+            box.className = 'q-box';
+            let html = `<div class="q-text"><span style="color:var(--primary)">Q${idx+1}.</span> ${q.q.replace(/\n/g, '<br>')}</div>`;
+            const isAnswered = q.userAnswer !== undefined;
+            q.opts.forEach((opt, optIdx) => {
+                let btnClass = 'opt-btn';
+                if (isAnswered) {
+                    if (optIdx === q.ans) btnClass += ' correct';
+                    else if (optIdx === q.userAnswer) btnClass += ' wrong';
+                    else btnClass += ' dim';
+                }
+                html += `<button class="${btnClass}" onclick='checkQuizAnswer(this, ${optIdx}, ${idx}, ${roundNumber}, "exp-${idx}")'>${opt}</button>`;
+            });
+            html += `<div id="exp-${idx}" class="explanation" style="display:${isAnswered ? 'block' : 'none'}"><strong>解析：</strong><br>${q.exp}</div>`;
+            box.innerHTML = html;
+            container.appendChild(box);
+        });
+    }
+
+    function checkQuizAnswer(btn, userIdx, questionIdx, roundNumber, expId) {
+        const cacheKey = `${currentLevel}-${currentType}-${roundNumber}`;
+        const currentQ = drillCache[cacheKey].questions[questionIdx];
+        
+        const parent = btn.parentElement;
+        const allBtns = parent.querySelectorAll('.opt-btn');
+        allBtns.forEach(b => b.style.pointerEvents = 'none'); 
+
+        if(userIdx === currentQ.ans) {
+            btn.classList.add('correct');
+        } else {
+            btn.classList.add('wrong');
+            allBtns[currentQ.ans].classList.add('correct');
+            addToMistakeBook(currentQ);
+        }
+        document.getElementById(expId).style.display = 'block';
+
+        currentQ.userAnswer = userIdx;
+        saveData();
+        checkRoundCompletion(cacheKey);
+    }
+
+    function checkRoundCompletion(cacheKey) {
+        const data = drillCache[cacheKey];
+        const allAnswered = data.questions.every(q => q.userAnswer !== undefined);
+        if (allAnswered && !data.scoreRecorded) {
+            const correctCount = data.questions.filter(q => q.userAnswer === q.ans).length;
+            scoreHistory.push({ date: new Date().toLocaleDateString(), level: currentLevel, type: currentType, score: correctCount, total: 10 });
+            data.scoreRecorded = true;
+            saveData();
+            renderDrillList();
+        }
+    }
+
+    function forceRefresh(roundNumber) {
+        if(confirm('Refresh this test? Previous record will be lost.')) {
+            const cacheKey = `${currentLevel}-${currentType}-${roundNumber}`;
+            delete drillCache[cacheKey];
+            saveData();
+            fetchNewQuestions(roundNumber);
+        }
+    }
+
+    function addToMistakeBook(q) {
+        const isExist = mistakeBook.some(m => m.q === q.q);
+        if(!isExist) {
+            mistakeBook.push({ id: Date.now().toString(), level: currentLevel, type: currentType, ...q });
+            saveData();
+        }
+    }
+
+    function removeMistake(id) {
+        mistakeBook = mistakeBook.filter(m => m.id !== id);
+        saveData();
+        renderMistakeView();
+    }
+
+    function closeQuiz() { 
+        document.getElementById('quiz-view').classList.remove('active'); 
+        renderDrillList(); 
+    }
+</script>
+
+</body>
+</html>
